@@ -1,0 +1,347 @@
+// AutoParts POS & Service Management — data model
+// SQLite for zero-setup offline operation (spec §7 "Option A / Web").
+// Money stored as Float in the store's base currency; quantities as Int.
+// Enum-like fields are Strings (SQLite has no native enums) — allowed values
+// are documented inline and centralised in src/lib/constants.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ── Catalog & inventory ──────────────────────────────────────────────
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  prefix    String    @default("GEN") // item-code prefix, e.g. BRK -> BRK-0001
+  products  Product[]
+  createdAt DateTime  @default(now())
+}
+
+model Product {
+  id            String   @id @default(cuid())
+  itemCode      String   @unique // primary human identifier (spec §2.3)
+  partNo        String?
+  oemNumbers    String?  // comma-separated OEM cross-reference numbers
+  name          String
+  brand         String?
+  categoryId    String?
+  category      Category? @relation(fields: [categoryId], references: [id])
+  compatibility String?  // free-text vehicle compatibility, e.g. "Toyota Corolla 2014-2019"
+
+  costPrice     Float    @default(0)
+  retailPrice   Float    @default(0)
+  wholesalePrice Float   @default(0)
+  tradePrice    Float    @default(0) // mechanic / trade price
+  taxRate       Float    @default(0) // percent, e.g. 15 = 15%
+
+  qtyOnHand     Int      @default(0)
+  qtyReserved   Int      @default(0) // allocated to open job cards
+  reorderLevel  Int      @default(0)
+  binLocation   String?
+
+  // Battery/alternator style core-charge handling (spec §2.3)
+  isCore        Boolean  @default(false)
+  coreCharge    Float    @default(0)
+
+  imageUrl      String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  invoiceItems  InvoiceItem[]
+  jobParts      JobPart[]
+  movements     StockMovement[]
+  poItems       PurchaseOrderItem[]
+
+  @@index([name])
+  @@index([partNo])
+  @@index([brand])
+}
+
+model StockMovement {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  type      String   // in | out | adjust | reserve | release
+  qty       Int      // signed against qtyOnHand (reserve/release affect qtyReserved)
+  balance   Int      // qtyOnHand after this movement
+  refType   String?  // invoice | jobcard | po | adjustment | stocktake
+  refId     String?
+  note      String?
+  userName  String?
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+  @@index([createdAt])
+}
+
+// ── Customers & vehicles ─────────────────────────────────────────────
+
+model Customer {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   @default("individual") // individual | business (fleet)
+  phone       String?
+  email       String?
+  address     String?
+  creditLimit Float    @default(0)
+  balance     Float    @default(0) // outstanding receivable
+  loyaltyPoints Int    @default(0)
+  // Default price tier applied to this customer at POS / on job parts
+  priceLevel  String   @default("retailPrice") // retailPrice | wholesalePrice | tradePrice
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  vehicles    Vehicle[]
+  invoices    SalesInvoice[]
+  jobCards    JobCard[]
+
+  @@index([name])
+  @@index([phone])
+}
+
+model Vehicle {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  plateNo    String
+  vin        String?
+  make       String?
+  model      String?
+  year       Int?
+  mileage    Int?
+  createdAt  DateTime @default(now())
+
+  jobCards   JobCard[]
+
+  @@index([plateNo])
+}
+
+// ── Suppliers & purchasing ───────────────────────────────────────────
+
+model Supplier {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String?
+  email        String?
+  address      String?
+  paymentTerms String?  // e.g. "Net 30"
+  balance      Float    @default(0) // outstanding payable
+  createdAt    DateTime @default(now())
+
+  purchaseOrders PurchaseOrder[]
+}
+
+model PurchaseOrder {
+  id         String   @id @default(cuid())
+  poNo       String   @unique
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+  status     String   @default("draft") // draft | sent | received | cancelled
+  note       String?
+  total      Float    @default(0)
+  createdAt  DateTime @default(now())
+  receivedAt DateTime?
+
+  items      PurchaseOrderItem[]
+}
+
+model PurchaseOrderItem {
+  id        String   @id @default(cuid())
+  poId      String
+  po        PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  qty       Int
+  qtyReceived Int    @default(0)
+  costPrice Float
+}
+
+// ── People & access ──────────────────────────────────────────────────
+
+model Employee {
+  id             String   @id @default(cuid())
+  name           String
+  role           String   @default("Cashier") // Admin | Manager | Cashier | Mechanic | InventoryClerk
+  pin            String?  // simple counter login PIN
+  phone          String?
+  commissionRate Float    @default(0) // percent of labor / per job
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  invoices       SalesInvoice[] @relation("cashier")
+  jobCards       JobCard[]      @relation("mechanic")
+  jobLabor       JobLabor[]
+}
+
+// ── Service catalog ──────────────────────────────────────────────────
+
+model Service {
+  id       String  @id @default(cuid())
+  name     String
+  flatRate Float   @default(0)
+  estHours Float   @default(0)
+  active   Boolean @default(true)
+
+  invoiceItems InvoiceItem[]
+  jobLabor     JobLabor[]
+}
+
+// ── Sales, invoices & payments ───────────────────────────────────────
+
+model SalesInvoice {
+  id         String   @id @default(cuid())
+  invoiceNo  String   @unique // sequential & gapless (spec §9)
+  type       String   @default("sale") // sale | return | job
+  status     String   @default("paid") // paid | partial | unpaid
+
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  cashierId  String?
+  cashier    Employee? @relation("cashier", fields: [cashierId], references: [id])
+
+  jobCardId  String?  @unique
+  jobCard    JobCard? @relation(fields: [jobCardId], references: [id])
+
+  // returns link back to the original invoice
+  originalInvoiceId String?
+  original          SalesInvoice? @relation("returns", fields: [originalInvoiceId], references: [id])
+  returns           SalesInvoice[] @relation("returns")
+  returnReason      String?
+
+  subtotal   Float    @default(0)
+  discount   Float    @default(0) // bill-level discount
+  tax        Float    @default(0)
+  total      Float    @default(0)
+  paidAmount Float    @default(0)
+  note       String?
+  createdAt  DateTime @default(now())
+
+  items      InvoiceItem[]
+  payments   Payment[]
+
+  @@index([createdAt])
+  @@index([type])
+}
+
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  kind        String   @default("part") // part | service | labor
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id])
+  serviceId   String?
+  service     Service? @relation(fields: [serviceId], references: [id])
+  description String
+  qty         Float    @default(1)
+  unitPrice   Float    @default(0)
+  discount    Float    @default(0) // per-line discount (absolute)
+  taxRate     Float    @default(0)
+  lineTotal   Float    @default(0)
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  invoiceId String
+  invoice   SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  method    String   // cash | card | bank | wallet | credit
+  amount    Float
+  createdAt DateTime @default(now())
+}
+
+// ── Held / parked sales ──────────────────────────────────────────────
+
+model HeldSale {
+  id         String   @id @default(cuid())
+  ref        String   // human label, e.g. "Blue Corolla" or customer name
+  cartJson   String   // serialised cart state
+  customerId String?
+  createdAt  DateTime @default(now())
+}
+
+// ── Workshop / job cards ─────────────────────────────────────────────
+
+model JobCard {
+  id           String   @id @default(cuid())
+  jobNo        String   @unique
+  vehicleId    String
+  vehicle      Vehicle  @relation(fields: [vehicleId], references: [id])
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id])
+  mechanicId   String?
+  mechanic     Employee? @relation("mechanic", fields: [mechanicId], references: [id])
+
+  complaint     String?
+  diagnosis     String?
+  workPerformed String?
+  odometer      Int?
+  // Received | Diagnosing | AwaitingApproval | InProgress | Ready | Delivered
+  status        String   @default("Received")
+  isEstimate    Boolean  @default(false)
+
+  createdAt    DateTime @default(now())
+  deliveredAt  DateTime?
+
+  parts        JobPart[]
+  labor        JobLabor[]
+  invoice      SalesInvoice?
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model JobPart {
+  id        String   @id @default(cuid())
+  jobCardId String
+  jobCard   JobCard  @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  qty       Int      @default(1)
+  unitPrice Float    @default(0)
+  issued    Boolean  @default(false) // stock pulled from inventory
+}
+
+model JobLabor {
+  id          String   @id @default(cuid())
+  jobCardId   String
+  jobCard     JobCard  @relation(fields: [jobCardId], references: [id], onDelete: Cascade)
+  serviceId   String?
+  service     Service? @relation(fields: [serviceId], references: [id])
+  mechanicId  String?
+  mechanic    Employee? @relation(fields: [mechanicId], references: [id])
+  description String
+  hours       Float    @default(0)
+  rate        Float    @default(0)
+  amount      Float    @default(0)
+}
+
+// ── System ───────────────────────────────────────────────────────────
+
+model Counter {
+  name  String @id // invoice | job | po
+  value Int    @default(0)
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userName  String?
+  action    String   // e.g. VOID_INVOICE, PRICE_OVERRIDE, REFUND, STOCK_ADJUST
+  entity    String?
+  entityId  String?
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

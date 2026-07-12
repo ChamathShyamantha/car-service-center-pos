@@ -1,0 +1,210 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * AutoParts POS — Design tokens ("Soft UI Evolution")
+ * Slate primary + action-red accent. Semantic HSL tokens; light + full dark.
+ */
+:root {
+  --background: 210 40% 98%;
+  --surface: 0 0% 100%;
+  --surface-2: 210 40% 96.5%;
+  --foreground: 222 47% 11%;
+
+  --primary: 217 33% 17%;
+  --primary-fg: 0 0% 100%;
+  --accent: 0 72% 51%;
+  --accent-fg: 0 0% 100%;
+
+  --muted: 210 24% 93%;
+  --muted-fg: 215 16% 42%;
+  --border: 214 32% 91%;
+  --ring: 217 33% 17%;
+
+  --success: 142 62% 38%;
+  --success-fg: 0 0% 100%;
+  --warning: 35 92% 45%;
+  --warning-fg: 0 0% 100%;
+  --danger: 0 72% 51%;
+  --danger-fg: 0 0% 100%;
+  --info: 217 79% 51%;
+  --info-fg: 0 0% 100%;
+
+  --shadow-color: 222 47% 25%;
+  --radius: 12px;
+}
+
+[data-theme="dark"] {
+  --background: 222 47% 9%;
+  --surface: 217 33% 15%;
+  --surface-2: 217 28% 19%;
+  --foreground: 210 40% 98%;
+
+  --primary: 210 40% 96%;
+  --primary-fg: 222 47% 11%;
+  --accent: 0 72% 56%;
+  --accent-fg: 0 0% 100%;
+
+  --muted: 215 28% 20%;
+  --muted-fg: 217 18% 65%;
+  --border: 215 25% 26%;
+  --ring: 210 40% 80%;
+
+  --success: 142 55% 45%;
+  --success-fg: 0 0% 100%;
+  --warning: 35 92% 55%;
+  --warning-fg: 222 47% 11%;
+  --danger: 0 72% 58%;
+  --danger-fg: 0 0% 100%;
+  --info: 217 85% 62%;
+  --info-fg: 0 0% 100%;
+
+  --shadow-color: 0 0% 0%;
+}
+
+@layer base {
+  * {
+    border-color: hsl(var(--border));
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  /* Tabular figures for all money / quantity columns (number-tabular rule) */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+    font-family: var(--font-mono);
+  }
+  /* Visible focus rings for keyboard nav (focus-states rule) */
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: hsl(var(--accent) / 0.2);
+  }
+  /* Slim, themeable scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-border bg-surface shadow-card;
+  }
+  .card-pad {
+    @apply p-4 sm:p-5;
+  }
+
+  /* Buttons — one primary CTA per view; press feedback within spec */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium
+      transition-all duration-200 select-none whitespace-nowrap cursor-pointer
+      disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98];
+  }
+  .btn-primary {
+    @apply btn bg-primary text-primary-fg hover:opacity-90 shadow-soft;
+  }
+  .btn-accent {
+    @apply btn bg-accent text-accent-fg hover:opacity-90 shadow-soft;
+  }
+  .btn-outline {
+    @apply btn border border-border bg-surface text-foreground hover:bg-muted;
+  }
+  .btn-ghost {
+    @apply btn text-foreground hover:bg-muted;
+  }
+  .btn-danger {
+    @apply btn bg-danger text-danger-fg hover:opacity-90;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+  .btn-lg {
+    @apply px-5 py-2.5 text-base;
+  }
+
+  /* Inputs — visible labels handled in markup; 44px touch height on the tall variant */
+  .input {
+    @apply w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground
+      placeholder:text-muted-fg transition-colors
+      focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium text-muted-fg;
+  }
+  .field-hint {
+    @apply mt-1 text-xs text-muted-fg;
+  }
+
+  /* Badges */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
+  }
+
+  /* Data tables */
+  .table-wrap {
+    @apply overflow-x-auto;
+  }
+  table.data {
+    @apply w-full border-collapse text-sm;
+  }
+  table.data thead th {
+    @apply sticky top-0 z-10 bg-surface-2 px-3 py-2.5 text-left text-xs font-semibold uppercase
+      tracking-wide text-muted-fg border-b border-border whitespace-nowrap;
+  }
+  table.data tbody td {
+    @apply px-3 py-2.5 border-b border-border align-middle;
+  }
+  table.data tbody tr:hover {
+    @apply bg-muted/50;
+  }
+}
+
+/* Print: isolate the receipt / document, hide app chrome */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
